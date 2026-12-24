@@ -13,4 +13,7 @@ urlpatterns = [
     path("api/v1/", include("accounts.user_urls")),
     path("api/v1/", include("catalog.urls")),
     path("api/v1/", include("clients.urls")),
+    path("api/v1/", include("agents.urls")),
+    path("api/v1/", include("sales.urls")),
+    path("api/v1/", include("core.urls")),
 ]
