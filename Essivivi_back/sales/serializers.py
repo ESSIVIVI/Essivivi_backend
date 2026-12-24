@@ -54,6 +54,7 @@ class SaleSerializer(serializers.ModelSerializer):
             "delivery_address", "latitude", "longitude",
             "total", "amount_paid", "remaining", "payment_status",
             "delivery_code",
+            "items",
             # crédit
             "credit_granted_by", "credit_granted_at", "credit_note", "credit_due_date",
             "upfront_required",

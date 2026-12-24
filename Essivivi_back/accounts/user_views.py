@@ -3,7 +3,6 @@ import secrets
 from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.core.mail import send_mail
 from django.db.models import Q
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
@@ -11,6 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.email import send_2fa_reset, send_password_reset
 from .models import BackupCode, Permission, Role, RolePermission, User
 from .permissions import HasPermission
 from .user_serializers import (
@@ -214,18 +214,7 @@ class UserResetPasswordView(APIView):
 
         user.set_password(new_password)
         user.save(update_fields=["password"])
-
-        send_mail(
-            subject="Votre mot de passe ESSIVIVI a été réinitialisé",
-            message=(
-                f"Bonjour {user.first_name},\n\n"
-                "Votre mot de passe a été réinitialisé par un administrateur.\n"
-                "Connectez-vous avec votre nouveau mot de passe et changez-le dès que possible."
-            ),
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[user.email],
-        )
-
+        send_password_reset(user.email, user.first_name)
         return Response({"detail": "Mot de passe réinitialisé avec succès."})
 
 
@@ -246,18 +235,7 @@ class UserReset2FAView(APIView):
         user.totp_secret = None
         user.save(update_fields=["two_factor_enabled", "totp_secret"])
         BackupCode.objects.filter(user=user).delete()
-
-        send_mail(
-            subject="Votre 2FA ESSIVIVI a été réinitialisé",
-            message=(
-                f"Bonjour {user.first_name},\n\n"
-                "Votre authentification à deux facteurs a été réinitialisée par un administrateur.\n"
-                "Reconnectez-vous et activez à nouveau le 2FA depuis votre profil."
-            ),
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[user.email],
-        )
-
+        send_2fa_reset(user.email, user.first_name)
         return Response({"detail": "2FA réinitialisé. L'utilisateur devra le réactiver à sa prochaine connexion."})
 
 

@@ -5,7 +5,6 @@ import pyotp
 from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.core.mail import send_mail
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
@@ -15,6 +14,12 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from core.email import (
+    send_email_verification,
+    send_invitation,
+    send_invitation_code,
+    send_invitation_resend,
+)
 from .models import BackupCode, Invitation, Role, User
 from .permissions import HasPermission
 from .serializers import (
@@ -164,16 +169,7 @@ class ClientRegisterView(APIView):
         user.totp_secret = _hash(raw_code)  # on réutilise totp_secret temporairement
         user.save(update_fields=["totp_secret"])
 
-        send_mail(
-            subject="Vérification de votre adresse e-mail ESSIVIVI",
-            message=(
-                f"Bonjour {user.first_name},\n\n"
-                f"Votre code de vérification est : {raw_code}\n"
-                "Il est valable 15 minutes."
-            ),
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[user.email],
-        )
+        send_email_verification(user.email, user.first_name, raw_code)
 
         return Response(
             {"detail": "Compte créé. Vérifiez votre e-mail pour activer votre compte.", "email": user.email},
@@ -421,17 +417,7 @@ class InvitationListCreateView(APIView):
 
         web_url = getattr(settings, "WEB_APP_URL", "http://localhost:5173")
         link = f"{web_url}/invitation/{raw_token}"
-        send_mail(
-            subject="Votre invitation ESSIVIVI",
-            message=(
-                f"Bonjour {invitation.first_name},\n\n"
-                f"Vous avez été invité(e) à rejoindre ESSIVIVI en tant que {role.name}.\n"
-                f"Cliquez sur le lien suivant pour accepter (valable {ttl} h) :\n{link}\n\n"
-                "Si vous n'attendiez pas cette invitation, ignorez ce message."
-            ),
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[invitation.email],
-        )
+        send_invitation(invitation.email, invitation.first_name, role.name, link, ttl)
 
         return Response(InvitationSerializer(invitation).data, status=status.HTTP_201_CREATED)
 
@@ -495,16 +481,7 @@ class InvitationSendCodeView(APIView):
         inv.code_attempts = 0
         inv.save(update_fields=["code_hash", "code_sent_at", "code_attempts"])
 
-        send_mail(
-            subject="Votre code d'activation ESSIVIVI",
-            message=(
-                f"Bonjour {inv.first_name},\n\n"
-                f"Votre code d'activation est : {raw_code}\n"
-                "Il est valable 15 minutes."
-            ),
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[inv.email],
-        )
+        send_invitation_code(inv.email, inv.first_name, raw_code)
         return Response({"detail": "Code envoyé par email.", "email": inv.email})
 
 
@@ -616,12 +593,7 @@ class InvitationResendView(APIView):
 
         web_url = getattr(settings, "WEB_APP_URL", "http://localhost:5173")
         link = f"{web_url}/invitation/{raw_token}"
-        send_mail(
-            subject="Votre invitation ESSIVIVI (renvoi)",
-            message=f"Bonjour {inv.first_name},\n\nNouveau lien (valable {ttl} h) :\n{link}",
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[inv.email],
-        )
+        send_invitation_resend(inv.email, inv.first_name, inv.role.name, link, ttl)
         return Response(InvitationSerializer(inv).data)
 
 
