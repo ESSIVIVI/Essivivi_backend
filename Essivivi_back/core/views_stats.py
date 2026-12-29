@@ -45,7 +45,7 @@ class DashboardStatsView(APIView):
         from clients.models import Client
         from catalog.models import Drink
 
-        qs = Sale.objects.all()
+        qs = Sale.objects.exclude(status="annulee")
 
         start = request.query_params.get("start")
         end = request.query_params.get("end")

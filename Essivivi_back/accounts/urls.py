@@ -4,6 +4,7 @@ from .views import (
     BackupCodeUseView,
     ChangePasswordView,
     ClientRegisterView,
+    EmailResendCodeView,
     EmailVerifyView,
     InvitationActivateView,
     InvitationAdminDetailView,
@@ -15,6 +16,8 @@ from .views import (
     LoginView,
     LogoutView,
     MeView,
+    PasswordForgotView,
+    PasswordResetView,
     RefreshView,
     TotpConfirmView,
     TotpDisableView,
@@ -32,6 +35,9 @@ urlpatterns = [
     path("auth/refresh", RefreshView.as_view(), name="auth-refresh"),
     path("auth/logout", LogoutView.as_view(), name="auth-logout"),
     path("auth/password/change", ChangePasswordView.as_view(), name="auth-password-change"),
+    path("auth/password/forgot", PasswordForgotView.as_view(), name="auth-password-forgot"),
+    path("auth/password/reset", PasswordResetView.as_view(), name="auth-password-reset"),
+    path("auth/email/resend-code", EmailResendCodeView.as_view(), name="auth-email-resend"),
 
     # 2FA
     path("auth/2fa/setup", TotpSetupView.as_view(), name="auth-2fa-setup"),

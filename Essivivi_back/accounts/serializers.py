@@ -37,14 +37,23 @@ class RoleSerializer(serializers.ModelSerializer):
 class MeSerializer(serializers.ModelSerializer):
     role = RoleSerializer(read_only=True)
     full_name = serializers.CharField(source="get_full_name", read_only=True)
+    permissions = serializers.SerializerMethodField()
 
     class Meta:
         model = User
         fields = [
             "id", "email", "phone", "first_name", "last_name", "full_name",
-            "role", "is_active", "email_verified", "two_factor_enabled",
+            "role", "permissions", "is_active", "email_verified", "two_factor_enabled",
             "created_at", "last_login",
         ]
+
+    def get_permissions(self, obj):
+        """Retourne la liste des codes de permission effectifs de l'utilisateur."""
+        from accounts.models import RolePermission
+        return list(
+            RolePermission.objects.filter(role_id=obj.role_id)
+            .values_list("permission__code", flat=True)
+        )
 
 
 class MeUpdateSerializer(serializers.ModelSerializer):
@@ -177,3 +186,29 @@ class ClientRegisterSerializer(serializers.Serializer):
 class EmailVerifySerializer(serializers.Serializer):
     email = serializers.EmailField()
     code = serializers.CharField(min_length=6, max_length=6)
+
+
+# ---------------------------------------------------------------------------
+# Mot de passe oublié
+# ---------------------------------------------------------------------------
+class PasswordForgotSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+
+class PasswordResetSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    code = serializers.CharField(min_length=6, max_length=6)
+    new_password = serializers.CharField(write_only=True, min_length=8)
+    confirm_password = serializers.CharField(write_only=True)
+
+    def validate(self, data):
+        if data["new_password"] != data["confirm_password"]:
+            raise serializers.ValidationError({"confirm_password": "Les mots de passe ne correspondent pas."})
+        return data
+
+
+# ---------------------------------------------------------------------------
+# Renvoi du code de vérification email
+# ---------------------------------------------------------------------------
+class EmailResendCodeSerializer(serializers.Serializer):
+    email = serializers.EmailField()

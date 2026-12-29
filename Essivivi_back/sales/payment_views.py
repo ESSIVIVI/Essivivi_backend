@@ -256,6 +256,16 @@ class PaymentConfirmView(APIView):
         payment.refresh_from_db()
         sale.refresh_from_db()
 
+        # Notifications + log
+        from core.services import log_activity, notify_payment_confirmed
+        notify_payment_confirmed(sale, payment)
+        log_activity(
+            request.user, "payment.confirm",
+            entity_type="payment", entity_id=payment.pk,
+            details={"sale_id": sale.pk, "amount": str(payment.amount)},
+            request=request,
+        )
+
         # Déclencher l'attribution hors de la transaction pour éviter les deadlocks
         if order_now_payable:
             _trigger_auto_assign(sale)

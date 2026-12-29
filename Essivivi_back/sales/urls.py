@@ -17,6 +17,7 @@ from .receipt_views import (
 from .views import (
     DeliveryMineView,
     OrderAssignView,
+    OrderCancelView,
     OrderDetailView,
     OrderDeliverView,
     OrderDeliveryFailedView,
@@ -53,6 +54,7 @@ urlpatterns = [
     path("orders/<int:pk>", OrderDetailView.as_view(), name="order-detail"),
     path("orders/<int:pk>/payments", OrderPaymentDeclareView.as_view(), name="order-payment-declare"),
     path("orders/<int:pk>/assign", OrderAssignView.as_view(), name="order-assign"),
+    path("orders/<int:pk>/cancel", OrderCancelView.as_view(), name="order-cancel"),
     path("orders/<int:pk>/deliver", OrderDeliverView.as_view(), name="order-deliver"),
     path("orders/<int:pk>/delivery-failed", OrderDeliveryFailedView.as_view(), name="order-delivery-failed"),
     path("orders/<int:pk>/force-deliver", OrderForceDeliverView.as_view(), name="order-force-deliver"),

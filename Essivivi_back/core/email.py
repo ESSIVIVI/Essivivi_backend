@@ -250,3 +250,23 @@ def send_invitation_resend(email: str, first_name: str, role_name: str, link: st
         f"Nouveau lien d'invitation ESSIVIVI (valable {ttl_hours} h) : {link}\n"
     )
     _send(email, subject, html, text)
+
+
+# ---------------------------------------------------------------------------
+# 7. Mot de passe oublié — envoi du code
+# ---------------------------------------------------------------------------
+def send_password_forgot_code(email: str, first_name: str, code: str):
+    subject = "Réinitialisation de votre mot de passe — ESSIVIVI"
+    content = (
+        _greeting(first_name)
+        + _paragraph("Vous avez demandé la réinitialisation de votre mot de passe. Entrez le code ci-dessous dans l'application.")
+        + _code_block(code)
+        + _alert("⏱ Ce code est valable <strong>15 minutes</strong>. Si vous n'avez pas fait cette demande, ignorez cet email.")
+    )
+    html = _base_template(content, subject)
+    text = (
+        f"Bonjour {first_name},\n\n"
+        f"Code de réinitialisation ESSIVIVI : {code}\n"
+        "Valable 15 minutes.\n"
+    )
+    _send(email, subject, html, text)

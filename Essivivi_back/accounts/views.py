@@ -19,6 +19,7 @@ from core.email import (
     send_invitation,
     send_invitation_code,
     send_invitation_resend,
+    send_password_forgot_code,
 )
 from .models import BackupCode, Invitation, Role, User
 from .permissions import HasPermission
@@ -26,6 +27,7 @@ from .serializers import (
     BackupCodeUseSerializer,
     ChangePasswordSerializer,
     ClientRegisterSerializer,
+    EmailResendCodeSerializer,
     EmailVerifySerializer,
     InvitationActivateSerializer,
     InvitationCreateSerializer,
@@ -33,6 +35,8 @@ from .serializers import (
     LoginSerializer,
     MeSerializer,
     MeUpdateSerializer,
+    PasswordForgotSerializer,
+    PasswordResetSerializer,
     TotpLoginSerializer,
     TotpVerifySerializer,
 )
@@ -82,6 +86,8 @@ class LoginView(APIView):
             return Response({"two_factor_required": True, "email": user.email})
 
         tokens = _issue_tokens(user)
+        from core.services import log_activity
+        log_activity(user, "login", request=request)
         return Response({**tokens, "user": _user_payload(user)})
 
 
@@ -615,3 +621,99 @@ class InvitationCancelView(APIView):
         inv.status = Invitation.Status.ANNULEE
         inv.save(update_fields=["status"])
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+# ---------------------------------------------------------------------------
+# Mot de passe oublié
+# POST /auth/password/forgot  → envoie un code de réinitialisation
+# POST /auth/password/reset   → vérifie le code et change le mot de passe
+# ---------------------------------------------------------------------------
+class PasswordForgotView(APIView):
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        request=PasswordForgotSerializer,
+        responses={200: {"type": "object"}},
+        summary="Mot de passe oublié — demander un code",
+        description="Envoie un code de réinitialisation par email. Réponse toujours 200 (sécurité — ne révèle pas si l'email existe).",
+    )
+    def post(self, request):
+        serializer = PasswordForgotSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        email = serializer.validated_data["email"]
+
+        try:
+            user = User.objects.get(email=email, is_active=True)
+            raw_code = str(secrets.randbelow(900000) + 100000)
+            user.totp_secret = _hash(raw_code)
+            user.save(update_fields=["totp_secret"])
+            send_password_forgot_code(user.email, user.first_name, raw_code)
+        except User.DoesNotExist:
+            pass  # Ne pas révéler si l'email existe
+
+        return Response({"detail": "Si un compte correspond à cet email, un code a été envoyé."})
+
+
+class PasswordResetView(APIView):
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        request=PasswordResetSerializer,
+        responses={200: {"type": "object"}},
+        summary="Mot de passe oublié — réinitialiser",
+        description="Vérifie le code reçu par email et met à jour le mot de passe.",
+    )
+    def post(self, request):
+        serializer = PasswordResetSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        try:
+            user = User.objects.get(email=data["email"], is_active=True)
+        except User.DoesNotExist:
+            return Response({"detail": "Code invalide ou expiré."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not user.totp_secret or _hash(data["code"]) != user.totp_secret:
+            return Response({"detail": "Code invalide ou expiré."}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            from django.contrib.auth.password_validation import validate_password as vp
+            vp(data["new_password"], user=user)
+        except Exception as e:
+            return Response({"new_password": e.messages}, status=status.HTTP_400_BAD_REQUEST)
+
+        user.set_password(data["new_password"])
+        user.totp_secret = None
+        user.save(update_fields=["password", "totp_secret"])
+
+        return Response({"detail": "Mot de passe réinitialisé avec succès."})
+
+
+# ---------------------------------------------------------------------------
+# Renvoi du code de vérification email
+# POST /auth/email/resend-code
+# ---------------------------------------------------------------------------
+class EmailResendCodeView(APIView):
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        request=EmailResendCodeSerializer,
+        responses={200: {"type": "object"}},
+        summary="Renvoyer le code de vérification email",
+        description="Génère un nouveau code et l'envoie par email. Réponse toujours 200.",
+    )
+    def post(self, request):
+        serializer = EmailResendCodeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        email = serializer.validated_data["email"]
+
+        try:
+            user = User.objects.get(email=email, is_active=True, email_verified=False)
+            raw_code = str(secrets.randbelow(900000) + 100000)
+            user.totp_secret = _hash(raw_code)
+            user.save(update_fields=["totp_secret"])
+            send_email_verification(user.email, user.first_name, raw_code)
+        except User.DoesNotExist:
+            pass  # Ne pas révéler si l'email existe
+
+        return Response({"detail": "Si un compte non vérifié correspond à cet email, un nouveau code a été envoyé."})

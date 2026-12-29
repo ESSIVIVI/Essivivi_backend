@@ -598,6 +598,15 @@ class OrderAssignView(APIView):
                     )
 
         sale.refresh_from_db()
+        # Notifier le client et l'agent
+        from core.services import log_activity, notify_order_assigned
+        notify_order_assigned(sale)
+        log_activity(
+            request.user, "order.assign",
+            entity_type="sale", entity_id=sale.pk,
+            details={"sale_id": sale.pk, "agent_id": sale.agent_id},
+            request=request,
+        )
         return Response(SaleSerializer(sale, context={"request": request}).data)
 
 
@@ -725,6 +734,15 @@ class OrderDeliverView(APIView):
             )
 
         sale.refresh_from_db()
+        # Notifications + log
+        from core.services import log_activity, notify_order_delivered
+        notify_order_delivered(sale)
+        log_activity(
+            request.user, "order.deliver",
+            entity_type="sale", entity_id=sale.pk,
+            details={"sale_id": sale.pk},
+            request=request,
+        )
         return Response(SaleSerializer(sale, context={"request": request}).data)
 
 
@@ -829,4 +847,74 @@ class OrderForceDeliverView(APIView):
             )
 
         sale.refresh_from_db()
+        return Response(SaleSerializer(sale, context={"request": request}).data)
+
+
+# ---------------------------------------------------------------------------
+# POST /orders/{id}/cancel  — client annule sa commande
+# ---------------------------------------------------------------------------
+class OrderCancelView(APIView):
+    permission_classes = [IsAuthenticated, HasPermission]
+    required_permission = "orders.create"
+
+    @extend_schema(
+        responses=SaleSerializer,
+        summary="Annuler une commande",
+        description=(
+            "Le client peut annuler sa commande tant qu'elle est en 'en_attente'. "
+            "Une commande déjà payée, acceptée ou livrée ne peut pas être annulée par le client — "
+            "contacter un gestionnaire."
+        ),
+    )
+    def post(self, request, pk):
+        sale = _get_sale(pk)
+        if not sale or sale.type != Sale.Type.LIVRAISON:
+            return Response({"detail": "Commande introuvable."}, status=status.HTTP_404_NOT_FOUND)
+
+        # Seul le client propriétaire peut annuler
+        try:
+            from clients.models import Client
+            client = Client.objects.get(user=request.user)
+        except Client.DoesNotExist:
+            return Response({"detail": "Profil client introuvable."}, status=status.HTTP_403_FORBIDDEN)
+
+        if sale.client_id != client.pk:
+            return Response({"detail": "Permission refusée."}, status=status.HTTP_403_FORBIDDEN)
+
+        if sale.status != Sale.Status.EN_ATTENTE:
+            return Response(
+                {"detail": f"Une commande au statut '{sale.status}' ne peut pas être annulée. Contactez un gestionnaire."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            # Remettre le stock
+            from catalog.models import Stock, StockMovement
+            items = SaleItem.objects.filter(sale=sale)
+            for item in items:
+                Stock.objects.filter(drink_id=item.drink_id).update(
+                    quantity=F("quantity") + item.quantity
+                )
+                StockMovement.objects.create(
+                    drink_id=item.drink_id,
+                    delta=item.quantity,
+                    reason=StockMovement.Reason.REMISE_EXPIRATION,
+                    sale=sale,
+                    created_by=request.user,
+                )
+
+            Sale.objects.filter(pk=sale.pk).update(status=Sale.Status.ANNULEE)
+
+        sale.refresh_from_db()
+
+        # Notification + log
+        from core.services import log_activity, notify_order_cancelled
+        notify_order_cancelled(sale)
+        log_activity(
+            request.user, "order.cancel",
+            entity_type="sale", entity_id=sale.pk,
+            details={"sale_id": sale.pk},
+            request=request,
+        )
+
         return Response(SaleSerializer(sale, context={"request": request}).data)
